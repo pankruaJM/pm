@@ -1159,18 +1159,30 @@ function lsS(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,
 const hj=P=>JSON.stringify(P,(k,v)=>k=="_u"||k=="history"?undefined:v);
 const hm=t=>{const x=new Date(t);return String(x.getHours()).padStart(2,"0")+":"+String(x.getMinutes()).padStart(2,"0")};
 function busyUI(){const a=document.activeElement,m=$("#am");return dragId!=null||!!(m&&m.classList.contains("on"))||!!(a&&a.closest&&a.closest("#view")&&a.matches("input,textarea,select"))}
-function applyRemote(x){const cu=(R.projects[R.cur]||{}).uid,before=JSON.stringify(R.projects);
-  R={projects:x.projects||[],_del:x._del||{},seedPipe9:x.seedPipe9||R.seedPipe9,cur:0};
+function applyRemote(x,pull){const cu=(R.projects[R.cur]||{}).uid,before=JSON.stringify(R.projects);
+  const loc=new Map(R.projects.map(P=>[P.uid,P]));let keep=0;
+  const projects=(x.projects||[]).map(P=>{const L=loc.get(P.uid);if(!pull&&L&&(+L._u||0)>(+P._u||0)){keep++;return L}return P});
+  R={projects,_del:x._del||{},seedPipe9:x.seedPipe9||R.seedPipe9,cur:0};
   if(!R.projects.length)R.projects=[fresh()];
   const i=R.projects.findIndex(P=>P.uid==cu);R.cur=i<0?0:i;norm();Sync.init();
   try{localStorage.setItem(KEY2,JSON.stringify(R))}catch(e){}
-  if(JSON.stringify(R.projects)!==before){render();return true}return false}
-const Sync={h:new Map(),dj:"",n:0,busy:false,again:false,t:0,st:"off",at:0,msg:"",
+  const ch=JSON.stringify(R.projects)!==before;if(ch)render();return {ch,keep}}
+/* เวลาแก้ไขต่อช่อง (_f) ให้เซิร์ฟเวอร์รวมข้อมูลทีละช่องได้ถูก */
+const PSK=["tasks","milestones","activity","history","uid","seq"];
+const sj=v=>JSON.stringify(v===undefined?null:v);
+function stampObj(o,old,skip,now){o._f=o._f||{};Object.keys(o).forEach(k=>{if(k.charAt(0)=="_"||skip.indexOf(k)>=0)return;if(!old||sj(old[k])!==sj(o[k]))o._f[k]=now})}
+function stampP(P,old,now){stampObj(P,old,PSK,now);
+  const lst=(ok,K,dk)=>{const om={},c=K.charAt(0);((old&&old[ok])||[]).forEach(x=>{if(x)om[x[K]||c+x.id]=x});const seen={};
+    (P[ok]||[]).forEach(x=>{if(!x)return;if(!x[K])x[K]=om[c+x.id]?c+x.id:c+now.toString(36)+Math.random().toString(36).slice(2,7);seen[x[K]]=1;stampObj(x,om[x[K]],[K,"id"],now)});
+    if(old){P[dk]=P[dk]||{};Object.keys(om).forEach(k=>{if(!seen[k])P[dk][k]=now})}
+    return Object.keys(om).filter(k=>seen[k]).join()!==(P[ok]||[]).map(x=>x[K]).filter(k=>om[k]).join()};
+  const mv=lst("tasks","tu","_tdel");lst("milestones","mu","_mdel");if(mv){P._f=P._f||{};P._f.order=now}}
+const Sync={h:new Map(),s:new Map(),dj:"",n:0,busy:false,again:false,t:0,st:"off",at:0,msg:"",
   url(){return (lsG(SK.url)||SYNC_URL).trim()},on(){return !!this.url()},
-  get dirty(){return lsG(SK.dirty)=="1"},set dirty(v){lsS(SK.dirty,v?"1":null)},
-  init(){R._del=R._del||{};this.h.clear();R.projects.forEach(P=>this.h.set(P.uid,hj(P)));this.dj=JSON.stringify(R._del)},
+  get dirty(){return !!lsG(SK.dirty)},set dirty(v){lsS(SK.dirty,v?Date.now().toString(36)+Math.random().toString(36).slice(2,7):null)},
+  init(){R._del=R._del||{};this.h.clear();this.s.clear();R.projects.forEach(P=>{const h=hj(P);this.h.set(P.uid,h);this.s.set(P.uid,JSON.parse(h))});this.dj=JSON.stringify(R._del)},
   mark(){ensureUids();const now=Date.now();let ch=false;
-    R.projects.forEach(P=>{const h=hj(P),o=this.h.get(P.uid);if(o===h)return;if(!(o===undefined&&P._u===0))P._u=now;this.h.set(P.uid,h);ch=true});
+    R.projects.forEach(P=>{let h=hj(P);const o=this.h.get(P.uid);if(o===h)return;if(!(o===undefined&&P._u===0)){stampP(P,this.s.get(P.uid),now);P._u=now;h=hj(P)}this.h.set(P.uid,h);this.s.set(P.uid,JSON.parse(h));ch=true});
     const dj=JSON.stringify(R._del);if(dj!==this.dj){this.dj=dj;ch=true}
     if(ch){this.n++;this.dirty=true;this.soon()}},
   adopt(){ensureUids();this.init();this.n++;this.dirty=true;this.soon()},
@@ -1184,7 +1196,7 @@ const Sync={h:new Map(),dj:"",n:0,busy:false,again:false,t:0,st:"off",at:0,msg:"
     if(this.busy){this.again=true;return}
     if(!navigator.onLine){this.set("offline");return}
     clearTimeout(this.t);this.busy=true;this.set("busy");
-    const n0=this.n,send=mode!="pull"&&this.dirty,body={key:lsG(SK.key),rev:mode=="pull"?"":lsG(SK.rev)};
+    const n0=this.n,tok=lsG(SK.dirty),send=mode!="pull"&&this.dirty,body={key:lsG(SK.key),rev:mode=="pull"?"":lsG(SK.rev)};
     if(send)body.data={projects:R.projects,_del:R._del||{},seedPipe9:R.seedPipe9};
     try{
       const r=await(await fetch(this.url(),{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(body)})).json();
@@ -1193,7 +1205,11 @@ const Sync={h:new Map(),dj:"",n:0,busy:false,again:false,t:0,st:"off",at:0,msg:"
       if(r.data){
         if(this.n!==n0)this.again=true;                       // มีการแก้ระหว่างส่ง → ส่งใหม่อีกรอบ
         else if(busyUI())setTimeout(()=>this.run(mode),5000);     // กำลังพิมพ์อยู่ → รอให้พิมพ์เสร็จก่อนค่อยอัปเดตหน้าจอ
-        else{const ch=applyRemote(r.data);lsS(SK.rev,String(r.rev));if(send||mode=="pull")this.dirty=false;
+        else{const res=applyRemote(r.data,mode=="pull"),ch=res.ch;lsS(SK.rev,String(r.rev));if((send||mode=="pull")&&lsG(SK.dirty)===tok)this.dirty=false;
+          if(res.keep){this.dirty=true;
+            if(send){const kb=Math.round(JSON.stringify(body).length/1024);this.set("err","ออนไลน์ไม่ได้บันทึกงานที่ส่งไป ("+kb+" KB) · งานยังอยู่ในเครื่องนี้ · ตรวจโค้ด Apps Script");
+              toast("⚠️ ส่งงานขึ้นออนไลน์ไม่สำเร็จ · งานยังเก็บในเครื่องนี้ ไม่หาย");return}
+            this.again=true}
           if(mode=="pull")toast("โหลดข้อมูลจากทีมแล้ว");else if(ch)toast("อัปเดตงานล่าสุดจากทีมแล้ว")}}
       this.set("ok");
     }catch(e){this.set(navigator.onLine?"err":"offline",navigator.onLine?"ติดต่อที่เก็บออนไลน์ไม่ได้ · ตรวจลิงก์ /exec และสิทธิ์ Deploy (Anyone)":"")}
@@ -1220,6 +1236,9 @@ function syncConnect(){const u=($("#sy_url").value||"").trim(),k=($("#sy_key").v
   else Sync.run();
   render()}
 Sync.init();
+window.addEventListener("storage",e=>{if(e.key!==KEY2||!e.newValue)return;let x;try{x=JSON.parse(e.newValue)}catch(_){return}if(!x||!x.projects||!x.projects.length)return;
+  const cu=(R.projects[R.cur]||{}).uid;R=x;const i=R.projects.findIndex(P=>P.uid==cu);R.cur=i<0?0:i;norm();Sync.init();
+  const go=()=>busyUI()?setTimeout(go,1500):render();go()});
 
 /* ---------- seed: New Venture Pipeline 9 Nov 2026 (added once, merged with existing projects) ---------- */
 const SEED_PIPE=[["JAS", "Opt-in, PA bundle in Totem Kingdom", 770000, "2026-12-01", "Focus", 0], ["Harborland", "PA bundle in Ticket", 66000000, "2026-12-01", "Strategic", 2], ["Flight Delayed", "D2C & Partners", 600000, "2027-01-01", "Strategic", 1], ["WaiJai", "D2C - Flight Delayed", 0, "2027-01-01", "Focus", 1], ["WaiJai", "D2C - PA, Home, คนติดจอ", 0, "2027-01-01", "Focus", 2], ["JAAP Super App", "Free PA or Office Syndrome Subscription", 0, "2027-01-01", "Strategic", 0], ["Jaymart Mobile", "Credit Shield for Rocket Boost", 13000000, "2027-01-01", "Strategic", 2], ["AI Chatbot for Line/FB Messenger", "Services", 0, "2027-01-01", "Normal", 0], ["JMI Line OA", "Flight Delayed, PA Subscription, Screen Protection", 0, "2027-02-01", "Focus", 0], ["SellSuki", "Opt-in, Good In Transit for above THB 2,000", 2542483, "2027-02-01", "Focus", 2], ["SGBroker", "Opt-in, Embedded PA99 in SG Finance App", 4950000, "2027-02-01", "Normal", 2], ["The 1/Power Buy", "Mobile protection", 30000000, "2027-02-02", "Strategic", 0], ["The 1/Power Buy", "Home appliance", 78000000, "2027-02-03", "Strategic", 0], ["Rabbit Rewards", "Opt-in, Weekly stackable PA+Office Syndrome", 3258931, "2027-03-01", "Strategic", 0], ["Rabbit Rewards", "Opt-in, Monthly subscription point autoredeem HB", 2400000, "2027-03-01", "Strategic", 0], ["Siamchai", "Credit Shield, Cyber", 6000000, "2027-03-01", "Focus", 0], ["KBJ Capital", "Opt-in, Money withdrawal + Dynamic pricing", 4800000, "2027-03-01", "Normal", 0], ["Homepro", "Home appliance", 50000000, "2027-04-01", "Strategic", 0], ["HomePro", "Family PA subscription", 50000000, "2027-04-02", "Strategic", 0]];
